@@ -6,6 +6,7 @@
 #include "hakoniwa/sensor_adapter/gazebo/gz_gps_sensor_adapter.hpp"
 #include "hakoniwa/sensor_adapter/gazebo/gz_imu_sensor_adapter.hpp"
 #include "hakoniwa/sensor_adapter/gazebo/gz_joint_sensor_adapter.hpp"
+#include "hakoniwa/sensor_adapter/gazebo/gz_lidar_sensor_adapter.hpp"
 #include "hakoniwa/sensor_adapter/gazebo/gz_mag_sensor_adapter.hpp"
 #include "hakoniwa/sensor_adapter/sensor_adapter_implementation.hpp"
 
@@ -21,6 +22,9 @@ HAKO_SENSOR_ADAPTER_DEFINE_IMPLEMENTATION(gazebo)
         value.create_gps = &gazebo::create_gz_gps_sensor_adapter;
         value.create_force_torque = &gazebo::create_gz_force_torque_sensor_adapter;
         value.create_joint = &gazebo::create_gz_joint_sensor_adapter;
+#ifdef HAKONIWA_SENSOR_ADAPTER_GAZEBO_LIDAR
+        value.create_lidar = &gazebo::create_gz_lidar_sensor_adapter;
+#endif
         return value;
     }();
     return &implementation;

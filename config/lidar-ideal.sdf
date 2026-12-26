@@ -1,0 +1,17 @@
+<?xml version="1.0"?>
+<!-- 2D LiDAR without errors: 720 rays all around at 10 Hz, 0.1 to 30 m. -->
+<sdf version="1.11">
+  <model name="vehicle">
+    <link name="body">
+      <sensor name="lidar" type="lidar">
+        <update_rate>10</update_rate>
+        <lidar>
+          <scan>
+            <horizontal><samples>720</samples><min_angle>-3.14159265358979</min_angle><max_angle>3.13286600739579</max_angle></horizontal>
+          </scan>
+          <range><min>0.1</min><max>30</max></range>
+        </lidar>
+      </sensor>
+    </link>
+  </model>
+</sdf>

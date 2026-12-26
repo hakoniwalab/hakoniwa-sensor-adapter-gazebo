@@ -5,6 +5,7 @@
 // truth, same steps. The SDF path is the one the adapter tests already check.
 #include "hakoniwa/sensor_adapter/sensor_adapter_implementation.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -154,6 +155,45 @@ std::vector<double> run_force_torque(const std::string& path)
     return values;
 }
 
+#ifdef HAKONIWA_SENSOR_ADAPTER_GAZEBO_LIDAR
+// A wall 4 m ahead of the sensor.
+class Wall : public sa::IRayCaster {
+public:
+    bool cast(const sa::Ray* rays, std::size_t count, double max_distance, sa::RayHit* hits, std::string&) override
+    {
+        for (std::size_t i = 0; i < count; ++i) {
+            const double distance = rays[i].direction.x > 1e-9 ? (4.0 - rays[i].origin.x) / rays[i].direction.x : -1.0;
+            hits[i] = sa::RayHit{};
+            hits[i].hit = distance >= 0.0 && distance <= max_distance;
+            hits[i].distance = distance;
+        }
+        return true;
+    }
+};
+
+std::vector<double> run_lidar(const std::string& path)
+{
+    std::string error;
+    Wall wall;
+    auto setup = setup_for<sa::LidarAdapterSetup>(path);
+    setup.ray_caster = &wall;
+    auto lidar = gazebo->create_lidar(setup, error);
+    check(lidar != nullptr, path + ": " + error);
+    std::vector<double> values;
+    for (int k = 0; lidar && k < kSteps; ++k) {
+        sa::SensorPoseTruth truth{};
+        truth.sim_time_ns = at(k);
+        sa::LidarScan out{};
+        check(lidar->step(truth, out, error), path + ": " + error);
+        if (out.updated) {
+            values.insert(values.end(), out.ranges, out.ranges + out.horizontal_count * out.vertical_count);
+            values.push_back(out.point_count);
+        }
+    }
+    return values;
+}
+#endif
+
 // The JSON form gives bit-identical measurements to the SDF.
 template <typename Run>
 void json_equals_sdf(const char* stem, Run run)
@@ -170,8 +210,14 @@ void descriptor()
 {
     check(gazebo->version == sa::kSensorAdapterImplementationVersion, "descriptor version");
     check(std::strcmp(gazebo->name, "gazebo") == 0, "descriptor name");
-    const std::vector<std::string> expected {"imu", "mag", "baro", "gps", "force_torque", "joint"};
-    check(sa::provided_sensor_types(*gazebo) == expected, "provides imu, mag, baro, gps, force_torque and joint");
+    std::vector<std::string> expected {"imu", "mag", "baro", "gps", "force_torque", "joint"};
+#ifdef HAKONIWA_SENSOR_ADAPTER_GAZEBO_LIDAR
+    expected.push_back("lidar");
+#endif
+    std::vector<std::string> provided = sa::provided_sensor_types(*gazebo);
+    std::sort(expected.begin(), expected.end());
+    std::sort(provided.begin(), provided.end());
+    check(provided == expected, "provides imu, mag, baro, gps, force_torque, joint and, with gz-sensors' CPU LiDAR, lidar");
 }
 
 std::string write_file(const std::string& name, const std::string& text)
@@ -273,6 +319,10 @@ int main()
     json_equals_sdf("gps-noise", run_gps);
     json_equals_sdf("ft-ideal", run_force_torque);
     json_equals_sdf("ft-noise", run_force_torque);
+#ifdef HAKONIWA_SENSOR_ADAPTER_GAZEBO_LIDAR
+    json_equals_sdf("lidar-ideal", run_lidar);
+    json_equals_sdf("lidar-noise", run_lidar);
+#endif
     json_errors();
     joint_true_values();
     if (failures != 0) {

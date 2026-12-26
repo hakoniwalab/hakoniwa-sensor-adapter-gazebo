@@ -19,6 +19,7 @@ HOST_TYPES = {
     "ft": "force_torque",
     "gps": "gps",
     "imu": "imu",
+    "lidar": "lidar",
     "mag": "mag",
 }
 
