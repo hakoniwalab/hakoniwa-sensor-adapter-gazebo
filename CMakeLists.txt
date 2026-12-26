@@ -34,6 +34,16 @@ target_link_libraries(hakoniwa_sensor_adapter_gazebo
         gz-sensors::imu gz-sensors::magnetometer gz-sensors::air_pressure gz-sensors::navsat gz-sensors::force_torque
         gz-transport::gz-transport gz-msgs::gz-msgs sdformat::sdformat nlohmann_json::nlohmann_json)
 
+# The implementation as a shared library, for hosts that open it by its name "gazebo"
+# (docs/spec/implementation-loader.md of hakoniwa-sensor-adapter).
+if(COMMAND hakoniwa_sensor_adapter_add_implementation_library)
+    set_target_properties(hakoniwa_sensor_adapter_gazebo PROPERTIES POSITION_INDEPENDENT_CODE ON)
+    hakoniwa_sensor_adapter_add_implementation_library(hakoniwa_gazebo_sensors
+        NAME gazebo LIBRARIES hakoniwa_sensor_adapter_gazebo)
+else()
+    message(STATUS "hakoniwa_gazebo_sensors is not built: this hakoniwa-sensor-adapter has no implementation loader")
+endif()
+
 option(HAKONIWA_SENSOR_ADAPTER_GAZEBO_BUILD_TESTS "Build the Gazebo adapter tests" OFF)
 
 if(HAKONIWA_SENSOR_ADAPTER_GAZEBO_BUILD_TESTS)
@@ -62,4 +72,11 @@ if(HAKONIWA_SENSOR_ADAPTER_GAZEBO_BUILD_TESTS)
         PRIVATE HAKO_GZ_TEST_CONFIG_DIR="${CMAKE_CURRENT_SOURCE_DIR}/config"
                 HAKO_GZ_TEST_BINARY_DIR="${CMAKE_CURRENT_BINARY_DIR}")
     add_test(NAME gazebo_implementation COMMAND gazebo_implementation_test)
+
+    if(TARGET hakoniwa_gazebo_sensors AND TARGET hakoniwa_sensor_adapter_loader)
+        add_executable(implementation_library_test test/implementation_library_test.cpp)
+        target_link_libraries(implementation_library_test PRIVATE hakoniwa_sensor_adapter_gazebo hakoniwa_sensor_adapter_loader)
+            add_test(NAME implementation_library COMMAND implementation_library_test
+            $<TARGET_FILE:hakoniwa_gazebo_sensors> "${CMAKE_CURRENT_SOURCE_DIR}/config/imu-noise.json")
+    endif()
 endif()

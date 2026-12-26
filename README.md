@@ -35,6 +35,12 @@ IMU・地磁気・気圧・GPS は `update_period_ns()` と `set_update_period_n
 
 箱庭ロボットランタイムのように、センサの実装を名前で選ぶホストは、このライブラリを `gazebo` として使います（入口は `src/gazebo_implementation.cpp`）。
 
+ビルドすると、共有ライブラリ `hakoniwa_gazebo_sensors`（Linux と macOS では `.so`）もできます。直接つながずに、設定の名前で起動時に開くホストが使います（hakoniwa-sensor-adapter の `docs/spec/implementation-loader.md`）。gz-sensors のライブラリは別に要ります。Windows では、まだ確かめていません。
+
+```json
+{"implementations": {"gazebo": "lib/hakoniwa_gazebo_sensors.so"}}
+```
+
 | 種別 | 作る関数 | 定義ファイル |
 |---|---|---|
 | `imu`、`mag`、`baro`、`gps`、`force_torque` | 上の表の関数 | SDFormat、またはその JSON の形 |
