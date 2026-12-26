@@ -2,8 +2,9 @@
 
 Gazebo の [gz-sensors](https://github.com/gazebosim/gz-sensors) を、[hakoniwa-sensor-adapter](https://github.com/hakoniwalab/hakoniwa-sensor-adapter) の口（`IImuSensorAdapter` など）の裏に包むアダプタです。
 物理の計算は使いません。ホストが渡す真値に、gz-sensors の誤差のモデル（ノイズ、ずれ、ゆっくり変わるずれ、分解能、測る周期）を当てはめます。
+LiDAR だけは、ホストの世界に光線を飛ばして距離を得ます。ホストが Gazebo の世界を渡せば、このライブラリがその世界に光線を飛ばします（下の「LiDAR の光線」）。
 
-対応しているセンサは、箱庭ドローン PRO の 5 つのセンサと、6 軸の力覚センサです。
+対応しているセンサは、箱庭ドローン PRO の 5 つのセンサ、6 軸の力覚センサ、LiDAR（2D・3D）です。
 
 | 口 | gz-sensors | 作る関数 |
 |---|---|---|
@@ -12,6 +13,7 @@ Gazebo の [gz-sensors](https://github.com/gazebosim/gz-sensors) を、[hakoniwa
 | `IBaroSensorAdapter`（気圧） | `AirPressureSensor` | `create_gz_baro_sensor_adapter` |
 | `IGpsSensorAdapter`（GPS） | `NavSatSensor` | `create_gz_gps_sensor_adapter` |
 | `IForceTorqueSensorAdapter`（6 軸の力覚） | `ForceTorqueSensor` | `create_gz_force_torque_sensor_adapter` |
+| `ILidarSensorAdapter`（LiDAR、2D・3D） | `CpuLidarSensor`（描画を使わない LiDAR。gz-sensors 10.2 以降） | `create_gz_lidar_sensor_adapter` |
 
 ## 使い方
 
@@ -43,7 +45,7 @@ IMU・地磁気・気圧・GPS は `update_period_ns()` と `set_update_period_n
 
 | 種別 | 作る関数 | 定義ファイル |
 |---|---|---|
-| `imu`、`mag`、`baro`、`gps`、`force_torque` | 上の表の関数 | SDFormat、またはその JSON の形 |
+| `imu`、`mag`、`baro`、`gps`、`force_torque`、`lidar` | 上の表の関数 | SDFormat、またはその JSON の形 |
 | `joint`（関節のエンコーダ） | `create_gz_joint_sensor_adapter` | JSON（`{"type": "joint", "update_rate": 50}`） |
 
 - **関節：** gz-sensors には関節のセンサがありません。Gazebo は関節の状態を JointStatePublisher で出しますが、これはノイズも遅れもない真値です。この実装も同じく、関節の角度と角速度の真値を返します。書ける項目は測る周期 `update_rate`（Hz）だけで、省くか 0 なら毎ステップ測ります。
@@ -153,6 +155,40 @@ SDF のノイズの値は、**水平の位置が度**（緯度・経度にその
 - `<measure_direction>` を `parent_to_child` にすると、出力の向きが口と逆になります（gz-sensors の振る舞い）。
 - ノイズは軸ごとに `<force>`・`<torque>` の `<x>`・`<y>`・`<z>` に書きます。固定のずれ、ゆっくり変わるずれ（1 次の Gauss-Markov）、分解能（`gaussian_quantized` の `precision`）が効きます。
 
+### LiDAR
+
+| 口 | gz-sensors |
+|---|---|
+| 定義 | `<sensor type="lidar">`（`gpu_lidar` は描画を使うので受け付けない） |
+| 光線の向き | `GenerateRays()`。縦の列ごとに、横の角度の順。光線は最短の距離 `<range><min>` から始まる |
+| 光線を当てる | ホストの `IRayCaster`（必須）。下の「LiDAR の光線」 |
+| 距離 | `SetRaycastResults()` と `Ranges()`。当たらなければ +inf |
+| ノイズ | `<lidar><noise>` の Gauss ノイズ。足したあと、最短と最長の距離で切る（切った測定には頭打ちの印が付く） |
+| 配信 | しない（`Sensor::Update` は呼ばない。距離を topic に出すだけの処理のため） |
+
+- 最短の距離より近い物は見えず、後ろの物を隠しません（Gazebo と同じ）。
+- 1 回の測定の光線は、すべて同じ時刻に飛ばします。回転しながら測る LiDAR は表しません。
+- ノイズの種類は `none` と `gaussian` だけです。ほかの種類は、作るときにエラーにします（gz-sensors は警告して無視します）。
+- 反射の強さは出しません。
+
+### LiDAR の光線
+
+LiDAR は、ホストが渡す `IRayCaster` に光線を当ててもらいます。ホストの物理が Gazebo なら、ホストは Gazebo の世界をこのライブラリに渡し、このライブラリがその世界に光線を飛ばせます（hakoniwa-sensor-adapter の `RayCasterProvider`、`RayCastPhysics::kGazebo`。入口は `hako_ray_caster_provider_gazebo()`）。
+
+| ホストが渡すもの | 中身 |
+|---|---|
+| model | ホストの `gz::sim::Server*` |
+| data | その `gz::sim::EntityComponentManager*` |
+| physics_version | gz-sim のメジャー版（このライブラリをビルドした版と違えば断る） |
+| センサを付ける body | `<model>::<link>` |
+
+- 光線は Gazebo の物理エンジンが、衝突の形に当てます。描画は使いません。
+- 光線を飛ばすたびに、サーバーを**時間を止めたまま 1 回更新**します。物は動きませんが、ホストの system もその更新で 1 回呼ばれます。
+- 世界は、物理エンジンが光線を飛ばせる設定でなければなりません。dartsim では衝突判定を bullet にします（`<physics><dart><collision_detector>bullet</collision_detector></dart></physics>`）。そうでない世界は、渡されたときに理由を示して断ります。
+- 自分の機体の形を除く処理はありません。機体の形の中から始まる光線は、機体に当たります。LiDAR の最短の距離を、機体の外になるように決めてください。
+- 見た目だけの形には当たりません。当たった物の番号は出しません（-1）。
+- この部分は gz-sim が要ります。gz-sim が見つからないとき、または hakoniwa-sensor-adapter に Gazebo の世界の種類がないときは、ビルドから外れます（CMake の表示 `Rays into a host's Gazebo world (gz-sim): OFF`）。このリポジトリの pixi の環境には gz-sim を入れていません。
+
 ### すべてのセンサに共通
 
 | 口 | gz-sensors |
@@ -171,6 +207,9 @@ SDF のノイズの値は、**水平の位置が度**（緯度・経度にその
 - 気圧：海面の天気、気温、気圧高度、ゆっくり変わるずれ
 - GPS：進行方向、受信機の状態（精度・衛星の数）、ゆっくり変わるずれ
 - 力覚：ローパス、非線形、較正の行列（目盛りの誤差・軸の干渉）、過負荷、ゼロ点合わせ
+- LiDAR：回転しながらの測定、距離で変わる精度、反射の強さ、分解能
+
+LiDAR は gz-sensors 10.2 以降（`cpu_lidar` のコンポーネント）が要ります。古い gz-sensors では LiDAR なしでビルドされ（CMake の表示 `LiDAR (gz-sensors cpu_lidar): OFF`）、実装「gazebo」は `lidar` を持ちません。
 
 ## ビルド（pixi、macOS・Windows・Linux）
 

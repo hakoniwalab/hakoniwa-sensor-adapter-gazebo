@@ -33,7 +33,7 @@ inline std::string host_type_of(const std::string& gz_type)
     if (gz_type == "navsat") {
         return "gps";
     }
-    return gz_type;  // imu, force_torque
+    return gz_type;  // imu, force_torque, lidar
 }
 
 inline bool is_json_definition(const std::string& path)

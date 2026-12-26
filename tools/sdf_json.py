@@ -16,6 +16,7 @@ HOST_TO_GAZEBO = {
     "baro": "air_pressure",
     "gps": "navsat",
     "force_torque": "force_torque",
+    "lidar": "lidar",
 }
 GAZEBO_TO_HOST = {
     gazebo_type: host_type
